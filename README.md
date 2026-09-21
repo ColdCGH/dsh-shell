@@ -4,7 +4,7 @@ dsh 桌面壳插件：把 DeepSeek Harness 封装成原生 Windows 桌面客户�
 
 ## 功能
 
-- **内置桌面客户端**：`dsh-desktop-shell-client.exe`（Wails v3 + WebView2，~13MB）打包在 npm 包 `bin/` 内——装插件即得桌面窗口，无需单独安装客户端
+- **内置桌面客户端**：`dsh-desktop-shell.exe`（Wails v3 + WebView2，~13MB）打包在 npm 包 `bin/` 内——装插件即得桌面窗口，无需单独安装客户端
 - **两种形态，同一个 exe**：
   - *插件形态*（dsh 已在运行）：插件探测 web 端口、写协议文件、启动包内 exe，窗口包裹现有 Harness 进程；
   - *独立形态*（机器上没有 dsh）：exe 自行下载官方运行时并拉起 harness，runtime 就放在 exe 同目录，「客户端 + runtime」可整体拷贝、可离线，可直接当作完整客户端分发（见「独立使用」）。
@@ -30,7 +30,7 @@ dsh plugin --profile web add @zerorigin-studio/dsh-desktop-shell
 
 ## 独立使用（无需先装 dsh）
 
-直接运行 `bin/dsh-desktop-shell-client.exe`（或桌面快捷方式）。首次启动时它会：
+直接运行 `bin/dsh-desktop-shell.exe`（或桌面快捷方式）。首次启动时它会：
 
 1. 探测本机是否已有可用的 Harness（读协议文件）；
 2. 没有则从发布仓库 `https://gitee.com/coldcgh/dsh-runtime` 拉取 `manifest.json`，下载对应的官方 `@deepseek-ai/dsh` 运行时；
@@ -41,7 +41,7 @@ dsh plugin --profile web add @zerorigin-studio/dsh-desktop-shell
 
 ```
 <客户端目录>\
-  dsh-desktop-shell-client.exe
+  dsh-desktop-shell.exe
   runtime\
     0.1.5-rc.2\        ← 当前使用的运行时
     active.json        ← 记录当前版本；多版本可共存、可回滚

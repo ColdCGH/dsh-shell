@@ -18,6 +18,9 @@ dsh 桌面壳插件：把 DeepSeek Harness 封装成原生 Windows 桌面客户�
 - **快捷方式**：桌面 + 开始菜单注册；卸载插件时自动删除
 - **客户端自动拉起 dsh**：若 harness 未运行，客户端自身会隐形启动（无控制台窗口）
 - **开机自启开关**：设置页「桌面壳」开关，写入 HKCU Run 注册表项
+- **兼容 dsh 0.1.6 / 0.1.7 两代设置契约**：浏览器侧 `settingsScope`（0.1.6）与 `configForms`（0.1.7）
+  由两个 `ctx.inject` 子插件二选一等待，host 侧 `settings.register()`（0.1.6）与顶层
+  `export const Config`（0.1.7）按能力探测分流——同一份包在两个版本上都可用，无需按版本分发。
 
 ## 安装
 

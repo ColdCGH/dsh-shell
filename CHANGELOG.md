@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.6.3 (2026-09-22)
+
+- **新增「诊断」页**（捆绑客户端 → 0.6.3）。设置页新增第五个标签页，把此前只能靠手动删 AppData 解决的问题做成自助操作：
+  - **WebView2 缓存**：显示本 exe 专属的数据目录路径、占用空间、其中可清理的缓存大小。
+  - **清理缓存（保留登录态）**：只删 `Default\Cache`、`Code Cache`、`GPUCache`、`DawnGraphiteCache`、`DawnWebGPUCache`、`Shared Dictionary`、`GPUPersistentCache`、`GrShaderCache`、`ShaderCache`、`BrowserMetrics` 这些纯缓存目录，**不碰** `Default\Network`（Cookie 在这里）、`Local Storage`、`Preferences` 等登录态。实测真实 profile：清理 49.7 MB（73.9 MB → 24.1 MB），Cookies / Local Storage / Preferences 全部保留。
+  - **彻底重置（含登录态）**：删掉整个 WebView2 用户数据目录，带二次确认（会丢登录态）。进程存活时 LOCK 等文件可能删不掉，会如实提示残留路径。
+  - **重载页面**：先导航到 `about:blank` 清掉旧页面的 JS 上下文与 `window.__ModuleLoader__` 注册表，再回到当前 harness 地址。
+  - **重启 Harness**：用当前生效的 runtime 目录重启一次。只在 harness 由本客户端拉起时可用，否则按钮置灰并说明原因（插件/外部拉起的实例绝不擅自杀掉）。
+- **修复：切换 runtime 版本后页面报「Failed to load plugins / N entries did not activate」**（捆绑客户端 → 0.6.3）。
+  - **现象**：在设置页把 runtime 从 0.1.7-alpha.1 切回 0.1.6-alpha.2 后，harness 页面顶部报大量 `import failed`，**连官方包（`dsh-client-ui-chat` 等）也一起失败**，看起来像全崩。
+  - **根因**：切版本时客户端只做 `SetURL` 软导航，WebView2 复用同一浏览器进程与同一份用户数据目录，于是旧页面（0.1.7）的 `__DSH_BOOT__` 模块清单、`window.__ModuleLoader__` 注册表、combo URL 都还在。新 harness（0.1.6）按自己的 runtime 树发模块时，浏览器拿**旧清单**去请求——清单里有 6 个包（`dsh-api-job-controller`、`dsh-client-ui-settings-account/shell/agent-loop/subagent/web-search`）在 0.1.6 里并不存在。由于模块是按 combo URL **批量**请求的，只要其中一个解析不到，整批（65 个）就一起失败，所以官方包也被连带报错。
+  - **排查澄清**：这与插件无关，也不是发布的 runtime 有问题——对已发布的 0.1.7-alpha.1 逐条验证过，62 个模块 URL 全部返回 200。问题纯在浏览器侧的陈旧清单。
+  - **用户侧应急**：删掉 `%LOCALAPPDATA%\dsh-desktop-shell-client\webview\<hash>` 即可恢复（本次把它做成了诊断页按钮）。
+- **注意：插件形态与独立客户端的 WebView2 数据目录、runtime 目录都是分开的**（捆绑客户端 → 0.6.3）。
+  - 两者按 exe 所在目录的 md5 生成各自的 WebView2 目录（`webviewUserDataPath()`），runtime 根也分流：插件形态用 `%LOCALAPPDATA%\dsh-desktop-shell-client\runtime`，独立客户端用 exe 同目录 `runtime\`。
+  - 所以"插件模式正常、独立客户端异常"是可能的：它们是两套互不共享的 runtime 与浏览器缓存。
+- **验证**（捆绑客户端 → 0.6.3）：
+  - `go test ./...` 全绿；新增 `diagnostics_test.go` 锁住两条关键性质：软清理必须删缓存、**必须保留**登录态；并禁止后续把 `Network`/`Local Storage` 之类加进 `softCleanTargets`。
+  - 真实 WebView2 profile 副本上实测清理行为（见上）。
+  - 无头 Edge 渲染诊断页，确认 4 个按钮、6 项数据与状态消息均正常呈现。
+
+## 0.6.2 (2026-09-22)
+
+- **适配 dsh 0.1.7：修复插件在新运行树上整个客户端半不激活**（插件 → 0.6.2）。
+  - 现象：升级到 dsh 0.1.7-alpha.1 后 web 启动报 `Failed to load plugins / web boot: 1 entry did not activate`，
+    并指明 `@zerorigin-studio/dsh-desktop-shell: pending (waiting for service: settingsScope)`。
+  - 根因：0.1.7 把浏览器侧设置服务从 `settingsScope` 换成了 `configForms`
+    （官方 `dsh-client-ui-settings` 里 `SettingsScopeBinder` 整个类被删，新注册 `configForms`，
+    底层改走 `remote.settings`）。插件顶层 `inject` 里写着 `settingsScope`，依赖永不满足 →
+    cordis 把整个客户端半挂成 pending，**不只是设置卡片，插件的浏览器半全都没跑**。
+  - 修法：顶层 `inject` 只保留两版都有的 `slots`，两个设置服务各起一个 `ctx.inject([...])` 子插件
+    做「二选一」等待——依赖就绪的那个分支才启动，另一个自然保持 pending 且不影响插件激活。
+    两代控制器 API（`getSnapshot/subscribe/set/unset`）本就同构，`ShellPolicy` 无需改动。
+- **适配 dsh 0.1.7：host 侧 `settings.register()` 已被移除**（插件 → 0.6.2）。
+  - 0.1.7 的 `SettingsForms` 删掉了 `register()`（类名也从 `SettingsProvider` 换掉），
+    改为插件顶层 `export const Config` 由框架投影成设置表单。
+  - 修法：新增顶层 `Config` 导出（`autostart` 字段），并按能力探测分流——
+    有 `settings.register` 走 0.1.6 老路（`get()`/`watch()`），没有则用 `settings.get()` 读值
+    并订阅 `app-boot/config-reload` 跟随变更。两条路都落到同一个 `applyAutostart()`。
+  - `volatile()` 只在 schemastery 3.18.3+（0.1.7 运行树）存在，0.1.6 树是 3.18.2。
+    **必须按能力探测后再调用**：直接写 `.volatile()` 会在 `import` 阶段抛
+    `z.boolean(...).description(...).volatile is not a function`，把整个插件炸掉
+    （实测复现）。现在老树上自动退化为普通 schema。
+- **修复：设置卡片注册的槽位名一直是错的**（插件 → 0.6.2）。
+  - 卡片原先注册进 `settings.plugin.item`，但两代官方实现里这个槽都**不存在**——
+    0.1.6 的 `dsh-client-ui-settings-plugins` 与 0.1.7 的 `dsh-client-ui-plugin-manager`
+    用的都是 `plugins.item`。槽位不存在时 `slots.inject` 只是静默等待，不报错，
+    因此「桌面壳」卡片此前从未渲染过。现改用 `plugins.item`。
+- **验证**（插件 → 0.6.2）：
+  - 模块级：改造后的插件在 schemastery 3.18.2 与 3.18.3 下均能 import 成功，
+    0.1.7 下 `Config.dict.autostart.meta.volatile === true`（确认能进设置页），老树下降级为 `undefined` 且不抛错。
+  - 客户端半 mock：顶层 `inject` 不含 `settingsScope`/`configForms`；0.1.7 场景只启动 `configForms` 分支、
+    0.1.6 场景只启动 `settingsScope` 分支，两边卡片都注册成功。
+  - host 半 mock：0.1.6 场景走 `register()`、0.1.7 场景走 `get()` + 订阅 `config-reload`。
+  - 端到端：用真实 profile 分别在 0.1.6-alpha.2 与 0.1.7-alpha.1 运行树下启动，
+    两版都就绪、无 pending 告警、无 import 失败。
+- 兼容性：**0.1.6 与 0.1.7 双版本同时可用**，无需按版本分发两份插件。
+
 ## 0.6.1 (2026-09-21)
 
 - **客户端产物改名**（捆绑客户端 → 0.6.1）：`dsh-desktop-shell-client.exe` → `dsh-desktop-shell.exe`。
